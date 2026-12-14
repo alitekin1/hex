@@ -174,19 +174,24 @@ fn choose(ui: &mut Ui) {
     ui.picker.import.use_after = false;
     ui.picker.import.in_place = false;
     ui.picker.import.reselect = false;
+    let mut filters = vec![Filter {
+        label: tr("GGUF speech models").into(),
+        extensions: &["gguf"],
+    }];
+    if crate::transcription::tinyasr_catalog::enabled() {
+        filters.push(Filter {
+            label: tr("TinyASR speech models").into(),
+            extensions: &["tzf", "gz"],
+        });
+    }
+    filters.push(Filter {
+        label: tr("All files").into(),
+        extensions: &["*"],
+    });
     ui.picker.import.chooser = Some(crate::desktop::file_dialog::open(
         Dialog {
             title: tr("Add model file").into(),
-            target: Target::File(vec![
-                Filter {
-                    label: tr("GGUF speech models").into(),
-                    extensions: &["gguf"],
-                },
-                Filter {
-                    label: tr("All files").into(),
-                    extensions: &["*"],
-                },
-            ]),
+            target: Target::File(filters),
             directory: dirs::download_dir(),
         },
         wake(ui.modes.waker.clone()),

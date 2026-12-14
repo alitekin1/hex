@@ -13,7 +13,8 @@ impl Feature {
         matches!(self.audience(), Audience::Everyone)
             && !matches!(
                 self,
-                Self::Screenshots
+                Self::TinyAsr
+                    | Self::Screenshots
                     | Self::AnnotateReplay
                     | Self::AnnotatePointerScreen
                     | Self::CopyCaptureZip

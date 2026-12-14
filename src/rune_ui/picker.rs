@@ -765,7 +765,7 @@ pub(super) fn preparation(ui: &Ui, model: &ModelDefinition) -> Option<(String, O
             });
             (
                 tr_fill("Downloading {}%", &format!("{:.0}", fraction * 100.0)),
-                model.runtime.is_gguf().then_some(fraction),
+                model.runtime.artifact().is_some().then_some(fraction),
             )
         }
     })

@@ -36,6 +36,7 @@ use color_eyre::eyre::{Result, eyre};
 use transcribe_cpp::CancelToken;
 
 use slot::{HeldState, ModelSlot};
+pub(crate) use streaming::StreamFeed;
 use streaming::*;
 
 /// The model the engine owns: macOS keeps its warm, switchable transcriber
@@ -1105,6 +1106,7 @@ enum StreamEnd {
     /// A finish for this stream: the final text, or why the stream is unusable.
     Finished {
         result: Result<String, String>,
+        language: Option<String>,
         clip: Vec<f32>,
         offline: Offline,
         job: Job,
@@ -1384,13 +1386,10 @@ impl Worker {
         commands: &Receiver<Command>,
         next: &mut VecDeque<Command>,
     ) {
-        let options = self
-            .model()
-            .and_then(|model| model.stream_options().cloned());
-        let Some(options) = options else {
+        if !self.model().is_some_and(|model| model.can_stream()) {
             let loaded = self.slot.model().is_some();
             let model_streams = self.slot.model().and_then(|model| {
-                let selection = model.gguf_selection()?;
+                let selection = model.file_selection()?;
                 Some(slot::streams_somewhere(model, selection))
             });
             match loaded {
@@ -1407,7 +1406,7 @@ impl Worker {
                 ),
             }
             return;
-        };
+        }
         self.running.enter(cancel);
         let begun = Instant::now();
         let mut stats = FeedStats::default();
@@ -1418,7 +1417,7 @@ impl Worker {
         let trailing_silence = stream_trailing_silence(model);
         let closing_mark = stream_requires_closing_mark(model);
         let opening_slack = stream_opening_slack(model);
-        let ended = model.with_stream(&options, cancel, |stream| {
+        let ended = model.with_stream(cancel, |stream| {
             let mut capped = PauseCap::new(stream, trailing_silence)
                 .ignoring_head(head_ignored)
                 .opening_slack(opening_slack);
@@ -1443,6 +1442,7 @@ impl Worker {
         match ended {
             Ok(StreamEnd::Finished {
                 result,
+                language,
                 clip,
                 offline,
                 job,
@@ -1465,7 +1465,7 @@ impl Worker {
                     Ok(text) => job.finish(Ok(Transcribed {
                         model: model_id(model),
                         text,
-                        language: None,
+                        language,
                         source: Source::Stream,
                         finish_ms: started.elapsed().as_millis() as u64,
                     })),
@@ -1505,17 +1505,14 @@ impl Worker {
         if cancel.is_cancelled() {
             return;
         }
-        let options = self
-            .model()
-            .and_then(|model| model.stream_options().cloned());
-        let Some(options) = options else {
+        if !self.model().is_some_and(|model| model.can_stream()) {
             return;
-        };
+        }
         self.running.enter(cancel);
         let Some(model) = self.slot.model_mut() else {
             return;
         };
-        let ended = model.with_stream(&options, cancel, |stream| {
+        let ended = model.with_stream(cancel, |stream| {
             drive_yielding(id, stream, commands, yielding, next)
         });
         match ended {

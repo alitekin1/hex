@@ -176,6 +176,7 @@ define_features! {
     TapOrHold => labs(tap_or_hold), "tap-or-hold", Shortcuts, Everyone, MACOS_LINUX, 20261031;
     DoubleTapModifiers => labs(double_tap_modifiers), "double-tap-modifiers", Shortcuts, Everyone, MACOS, 20261109;
     BenchmarkDetails => labs(benchmark_details), "benchmark-details", Models, Everyone, EVERY, 20261031;
+    TinyAsr => labs(tinyasr), "tinyasr", Models, Everyone, EVERY, 20261214;
     ParakeetUltra => labs(parakeet_ultra), "parakeet-ultra", Models, Everyone, EVERY, 20261101;
     StandaloneSpecialKeys => labs(standalone_special_keys), "special-keys", Shortcuts, Everyone, WINDOWS_LINUX, 20261101;
     HistoryStats => labs(history_stats), "history-stats", History, Everyone, EVERY, 20261101;
@@ -337,6 +338,7 @@ impl Feature {
     /// [`Self::oses`], unless this session or build leaves it out.
     pub fn on_this_os(self) -> bool {
         match self {
+            Self::TinyAsr => cfg!(feature = "tinyasr") && self.oses().contains(&Os::CURRENT),
             Self::KeyboardModelSwitching => crate::keyboard_input_sources::available(),
             Self::AnnotateReplay => {
                 #[cfg(hex_capture)]
@@ -355,6 +357,16 @@ impl Feature {
     /// Why turning this feature off is refused now: Parakeet Ultra stays on
     /// while it is the dictation model, until a switch to another succeeds.
     pub fn off_refusal(self, settings: &AppSettings) -> Option<&'static str> {
+        if self == Self::TinyAsr
+            && matches!(
+                crate::transcription::models::definition(settings.transcription.model).runtime,
+                crate::transcription::models::ModelRuntime::TinyAsr(_)
+            )
+        {
+            return Some(
+                "TinyASR is the dictation model; choose another model before turning it off",
+            );
+        }
         (self == Self::ParakeetUltra
             && settings.transcription.model
                 == crate::transcription::models::TranscriptionModelId::ParakeetUltra)

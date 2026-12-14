@@ -16,7 +16,7 @@ use sha2::{Digest, Sha256};
 use super::artifacts::{PARAKEET_V3_LANGUAGES, QWEN_LANGUAGES};
 pub use super::custom_models::CustomModelId;
 pub use super::definitions::{
-    AUTO_LANGUAGE, AutoLanguages, GgufArtifact, MODELS, ModelDefinition, ModelRef, ModelRuntime,
+    AUTO_LANGUAGE, AutoLanguages, MODELS, ModelArtifact, ModelDefinition, ModelRef, ModelRuntime,
     VocabularyUse,
 };
 pub use super::languages::{LANGUAGES, language_name, menu_order};
@@ -52,6 +52,7 @@ pub enum TranscriptionModelId {
     KbWhisperMedium,
     GraniteSpeech5,
     AppleSpeech,
+    TinyAsr(super::tinyasr_catalog::PackId),
     Custom(CustomModelId),
 }
 
@@ -93,6 +94,7 @@ impl TranscriptionModelId {
             Self::KbWhisperMedium => "kb_whisper_medium",
             Self::GraniteSpeech5 => "granite_speech_5",
             Self::AppleSpeech => "apple_speech",
+            Self::TinyAsr(id) => id.as_str(),
             Self::Custom(id) => id.as_str(),
         }
     }
@@ -105,7 +107,10 @@ impl TranscriptionModelId {
     /// saved choice of one stays saved while it can't run, and the listener
     /// runs a fallback (`custom_models::runnable`).
     pub const fn is_labs_gated(self) -> bool {
-        matches!(self, Self::Custom(_) | Self::ParakeetUltra)
+        matches!(
+            self,
+            Self::Custom(_) | Self::ParakeetUltra | Self::TinyAsr(_)
+        )
     }
 }
 
@@ -138,6 +143,7 @@ impl FromStr for TranscriptionModelId {
             "apple_speech" => Ok(Self::AppleSpeech),
             _ => CustomModelId::parse(value)
                 .map(Self::Custom)
+                .or_else(|| super::tinyasr_catalog::parse(value).map(Self::TinyAsr))
                 .ok_or_else(|| eyre!("unknown transcription model: {value}")),
         }
     }
@@ -206,7 +212,7 @@ pub struct ModelChoice {
 /// Silero VAD v6.2. Dictation and meetings skip audio it finds no speech in,
 /// because models hallucinate closing phrases such as "thank you" on silence
 /// and room noise. It downloads with every transcription model.
-pub const SPEECH_DETECTOR_ARTIFACT: GgufArtifact = GgufArtifact {
+pub const SPEECH_DETECTOR_ARTIFACT: ModelArtifact = ModelArtifact {
     filename: Cow::Borrowed("silero-vad-v6.2-F32.gguf"),
     stored_as: None,
     revision: "a9b2d61c20ae4ddf3644edb34969e8185a485448",
@@ -220,8 +226,12 @@ pub const SPEECH_DETECTOR_ARTIFACT: GgufArtifact = GgufArtifact {
 const SPEECH_DETECTOR_NAME: &str = "the speech detector";
 
 pub fn definition(id: TranscriptionModelId) -> ModelRef {
-    if let TranscriptionModelId::Custom(id) = id {
-        return super::custom_models::definition(id);
+    match id {
+        TranscriptionModelId::Custom(id) => return super::custom_models::definition(id),
+        TranscriptionModelId::TinyAsr(id) => {
+            return ModelRef::Static(super::tinyasr_catalog::definition(id));
+        }
+        _ => {}
     }
     ModelRef::Static(
         MODELS
@@ -243,6 +253,7 @@ pub fn language_hint(model: TranscriptionModelId, language: &str) -> Option<Stri
 pub fn all_models() -> Vec<ModelRef> {
     MODELS
         .iter()
+        .chain(super::tinyasr_catalog::visible())
         .map(ModelRef::Static)
         .chain(
             super::custom_models::imported()
@@ -258,6 +269,14 @@ pub(crate) fn choices_for_runtime(language: &str) -> Vec<ModelChoice> {
         CohereTranscribe2, GigaAmV3, IvritWhisperLargeV3Turbo, KbWhisperMedium, NbWhisperMedium,
         ParakeetUnifiedEnglish, ParakeetV3, Qwen3Asr06B, Qwen3Asr17B, WhisperLargeV3Turbo,
     };
+    if matches!(language, "en" | "fa" | "fa-en") && super::tinyasr_catalog::enabled() {
+        return vec![ModelChoice {
+            model: ModelRef::Static(super::tinyasr_catalog::definition(
+                super::tinyasr_catalog::PERSIAN_ENGLISH,
+            )),
+            recommendation: Recommended,
+        }];
+    }
     let choices: &[(TranscriptionModelId, Recommendation)] = match language {
         AUTO_LANGUAGE => &[(WhisperLargeV3Turbo, Recommended), (Qwen3Asr06B, Fastest)],
         "en" => &[
@@ -337,6 +356,7 @@ pub(crate) fn picker_models(language: &str) -> Vec<(ModelRef, Option<Recommendat
     let recommended = choices_for_runtime(language);
     let others = MODELS
         .iter()
+        .chain(super::tinyasr_catalog::visible())
         .filter(|model| model.available())
         .filter(|model| recommended.iter().all(|choice| choice.model.id != model.id));
     let (supporting, switching): (Vec<_>, Vec<_>) =
@@ -405,6 +425,7 @@ pub fn validate(selection: &TranscriptionSelection) -> Result<ModelRef> {
         selection,
         crate::labs::k_quant_models(),
         crate::labs::parakeet_ultra(),
+        crate::labs::tinyasr(),
     )
 }
 
@@ -415,12 +436,13 @@ pub(crate) fn validate_where(
     selection: &TranscriptionSelection,
     k_quants: bool,
     parakeet_ultra: bool,
+    tinyasr: bool,
 ) -> Result<ModelRef> {
     if !is_known_language(&selection.language) {
         bail!("unsupported transcription language: {}", selection.language);
     }
     let model = definition(selection.model);
-    if !model.available_where(k_quants, parakeet_ultra) {
+    if !model.available_where(k_quants, parakeet_ultra, tinyasr) {
         bail!("{} is unavailable", model.name);
     }
     if !model.supports_language(&selection.language) {
@@ -471,13 +493,14 @@ pub fn max_audio_chunk_samples(architecture: &str, max_audio_ms: i64) -> Option<
 }
 
 pub fn model_path(model: &ModelDefinition) -> Result<PathBuf> {
-    let ModelRuntime::Gguf(artifact) = &model.runtime else {
+    let Some(artifact) = model.runtime.artifact() else {
         bail!("{} is managed by macOS and has no model path", model.name);
     };
     let managed = models_dir()?.join(artifact.local_name());
     // A catalog model another app downloaded (one already in use, or an
     // exact match the last scan found), used where it is.
     if !model.id.is_custom()
+        && model.runtime.is_gguf()
         && !managed.exists()
         && let Some(found) = super::found_models::catalog_candidate(model)
     {
@@ -501,7 +524,8 @@ pub fn is_installed(model: &ModelDefinition, language: &str) -> bool {
     #[cfg(not(target_os = "macos"))]
     let _ = language;
     match &model.runtime {
-        ModelRuntime::Gguf(artifact) => model_path(model)
+        ModelRuntime::TinyAsr(_) if !super::tinyasr_catalog::assets_ready() => false,
+        ModelRuntime::Gguf(artifact) | ModelRuntime::TinyAsr(artifact) => model_path(model)
             .and_then(|path| Ok(fs::metadata(path)?.len() == artifact.bytes))
             .unwrap_or(false),
         #[cfg(target_os = "macos")]
@@ -565,7 +589,7 @@ pub fn remove_installed(model: &ModelDefinition) -> Result<()> {
     if let TranscriptionModelId::Custom(id) = model.id {
         return super::custom_models::remove(id);
     }
-    if !model.runtime.is_gguf() {
+    if model.runtime.artifact().is_none() {
         bail!("{} is managed by macOS and cannot be deleted", model.name);
     }
     let path = model_path(model)?;
@@ -604,7 +628,7 @@ pub(crate) fn remove_installed_at_with(
     for file in [
         path.to_path_buf(),
         verification_receipt_path(path),
-        path.with_extension("gguf.partial"),
+        partial_path(path),
     ] {
         if !file.exists() {
             continue;
@@ -695,13 +719,13 @@ fn lock_downloads(directory: &Path, canceled: &AtomicBool, waiting: impl Fn()) -
 }
 
 fn verification_receipt_matches(path: &Path, model: &ModelDefinition) -> bool {
-    let ModelRuntime::Gguf(artifact) = &model.runtime else {
+    let Some(artifact) = model.runtime.artifact() else {
         return false;
     };
     artifact_receipt_matches(path, artifact)
 }
 
-fn artifact_receipt_matches(path: &Path, artifact: &GgufArtifact) -> bool {
+pub(super) fn artifact_receipt_matches(path: &Path, artifact: &ModelArtifact) -> bool {
     let Ok(metadata) = fs::metadata(path) else {
         return false;
     };
@@ -737,7 +761,7 @@ pub fn download_with_stage_progress(
     downloaded_bytes: &AtomicU64,
     stage: &AtomicU8,
 ) -> Result<PathBuf> {
-    let ModelRuntime::Gguf(artifact) = &model.runtime else {
+    let Some(artifact) = model.runtime.artifact() else {
         bail!("{} is installed and managed by macOS", model.name);
     };
     // An import has nothing to download: Hex checks its own copy. A catalog
@@ -750,6 +774,10 @@ pub fn download_with_stage_progress(
     } else {
         download_artifact(artifact, &model.name, canceled, downloaded_bytes, stage)?
     };
+    if matches!(model.runtime, ModelRuntime::TinyAsr(_)) {
+        super::tinyasr_catalog::install_assets(canceled, stage)?;
+        return Ok(path);
+    }
     // In the background, so an installed model activates at once even
     // offline. Until the detector lands, dictation and meetings keep their
     // level-only silence handling.
@@ -783,8 +811,8 @@ pub fn speech_detector_installed() -> bool {
         .unwrap_or(false)
 }
 
-fn download_artifact(
-    artifact: &GgufArtifact,
+pub(super) fn download_artifact(
+    artifact: &ModelArtifact,
     name: &str,
     canceled: &AtomicBool,
     downloaded_bytes: &AtomicU64,
@@ -795,7 +823,7 @@ fn download_artifact(
     let directory = models_dir()?;
     fs::create_dir_all(&directory)?;
     let destination = directory.join(artifact.local_name());
-    let partial = destination.with_extension("gguf.partial");
+    let partial = partial_path(&destination);
     // Another process may be writing this same partial file: its bytes are
     // this download's progress too, so waiting shows them instead of 0.
     let _lock = lock_downloads(&directory, canceled, || {
@@ -866,7 +894,11 @@ fn download_artifact(
     if let Err(error) = fetched {
         check_canceled(canceled)?;
         // The first line is the reason onboarding and Settings show.
-        let host = super::hf_endpoint::endpoint_host();
+        let host = if artifact.repository == super::tinyasr_catalog::REPOSITORY {
+            "raw.githubusercontent.com"
+        } else {
+            super::hf_endpoint::endpoint_host()
+        };
         bail!(
             "{error}\n\nCheck your connection, then retry, or choose a model file. \
              On a managed network, ask IT to allow downloads from {host} and \
@@ -897,7 +929,7 @@ fn verify_and_promote_partial(
     partial: &Path,
     destination: &Path,
     directory: &Path,
-    artifact: &GgufArtifact,
+    artifact: &ModelArtifact,
     name: &str,
     canceled: &AtomicBool,
     downloaded_bytes: &AtomicU64,
@@ -913,8 +945,22 @@ fn verify_and_promote_partial(
     Ok(())
 }
 
-fn verification_receipt_path(model_path: &Path) -> PathBuf {
-    model_path.with_extension("gguf.verified.json")
+pub(crate) fn partial_path(path: &Path) -> PathBuf {
+    path.with_extension(format!(
+        "{}.partial",
+        path.extension()
+            .and_then(|ext| ext.to_str())
+            .unwrap_or("gguf")
+    ))
+}
+
+fn verification_receipt_path(path: &Path) -> PathBuf {
+    path.with_extension(format!(
+        "{}.verified.json",
+        path.extension()
+            .and_then(|ext| ext.to_str())
+            .unwrap_or("gguf")
+    ))
 }
 
 /// The best starting selection for a dictation language: its first
@@ -982,13 +1028,13 @@ pub(crate) fn sha256_hex(path: &Path, canceled: Option<&AtomicBool>) -> Result<S
 }
 
 pub(crate) fn write_verification_receipt(path: &Path, model: &ModelDefinition) -> Result<()> {
-    let ModelRuntime::Gguf(artifact) = &model.runtime else {
+    let Some(artifact) = model.runtime.artifact() else {
         bail!("{} has no artifact verification receipt", model.name);
     };
     write_artifact_receipt(path, artifact)
 }
 
-fn write_artifact_receipt(path: &Path, artifact: &GgufArtifact) -> Result<()> {
+fn write_artifact_receipt(path: &Path, artifact: &ModelArtifact) -> Result<()> {
     let metadata = fs::metadata(path)?;
     let receipt = VerificationReceipt {
         bytes: artifact.bytes,
@@ -1016,7 +1062,7 @@ fn verify_file_with_cancel(
     model: &ModelDefinition,
     canceled: &AtomicBool,
 ) -> Result<()> {
-    let ModelRuntime::Gguf(artifact) = &model.runtime else {
+    let Some(artifact) = model.runtime.artifact() else {
         bail!("{} has no artifact to verify", model.name);
     };
     verify_artifact(path, artifact, &model.name, canceled)
@@ -1024,7 +1070,7 @@ fn verify_file_with_cancel(
 
 fn verify_artifact(
     path: &Path,
-    artifact: &GgufArtifact,
+    artifact: &ModelArtifact,
     name: &str,
     canceled: &AtomicBool,
 ) -> Result<()> {
@@ -1052,7 +1098,7 @@ mod tests {
     static NEXT_TEMP_FILE: AtomicU64 = AtomicU64::new(0);
 
     /// A five-byte artifact whose checksum is `sha256("hello")`.
-    const FIXTURE_ARTIFACT: GgufArtifact = GgufArtifact {
+    const FIXTURE_ARTIFACT: ModelArtifact = ModelArtifact {
         filename: Cow::Borrowed("fixture.gguf"),
         stored_as: None,
         revision: "fixture",
@@ -1399,7 +1445,7 @@ mod tests {
             .iter()
             .filter_map(|model| match &model.runtime {
                 ModelRuntime::Gguf(artifact) => Some(artifact.as_ref()),
-                ModelRuntime::AppleSpeech => None,
+                _ => None,
             })
             .chain([&SPEECH_DETECTOR_ARTIFACT]);
         for artifact in artifacts {
@@ -1438,7 +1484,7 @@ mod tests {
             .iter()
             .filter_map(|model| match &model.runtime {
                 ModelRuntime::Gguf(artifact) => Some(artifact.as_ref()),
-                ModelRuntime::AppleSpeech => None,
+                _ => None,
             })
             .chain([&SPEECH_DETECTOR_ARTIFACT]);
         for artifact in artifacts {
@@ -1466,7 +1512,7 @@ mod tests {
             .filter(|model| model.streams)
             .map(|model| match &model.runtime {
                 ModelRuntime::Gguf(artifact) => artifact.variant.to_string(),
-                ModelRuntime::AppleSpeech => panic!("a streaming model has a GGUF artifact"),
+                _ => panic!("a streaming model in this catalog has a GGUF artifact"),
             })
             .collect::<Vec<_>>();
         assert_eq!(

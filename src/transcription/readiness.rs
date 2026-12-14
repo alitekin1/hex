@@ -25,7 +25,7 @@ pub struct ModelReadiness {
 /// Evaluates `model`'s readiness for `language`.
 pub fn readiness(model: &ModelDefinition, language: &str) -> ModelReadiness {
     let installed = is_installed(model, language);
-    let verified = if model.runtime.is_gguf() {
+    let verified = if model.runtime.artifact().is_some() {
         is_verified(model)
     } else {
         installed
@@ -68,7 +68,7 @@ pub fn vocabulary_use_for_architecture(architecture: &str) -> VocabularyUse {
 pub fn reports_language_for_architecture(architecture: &str) -> bool {
     matches!(
         architecture,
-        "whisper" | "qwen3_asr" | "cohere_v2" | "sensevoice"
+        "whisper" | "qwen3_asr" | "cohere_v2" | "sensevoice" | "tinyasr"
     )
 }
 
@@ -129,7 +129,7 @@ pub fn catalog_models(language: &str) -> Vec<CatalogModelInfo> {
         .filter(|model| model.available())
         .map(|model| {
             let status = readiness(&model, language);
-            let managed = !model.runtime.is_gguf();
+            let managed = model.runtime.artifact().is_none();
             CatalogModelInfo {
                 id: model.id,
                 id_str: model.id.as_str().to_string(),
@@ -155,12 +155,12 @@ pub fn catalog_models(language: &str) -> Vec<CatalogModelInfo> {
 mod tests {
     use super::*;
     use crate::transcription::models::{
-        GgufArtifact, MODELS, ModelRuntime, TranscriptionModelId, set_test_models_dir,
+        MODELS, ModelArtifact, ModelRuntime, TranscriptionModelId, set_test_models_dir,
     };
 
     #[test]
     fn readiness_distinguishes_missing_unverified_and_verified_gguf() {
-        const ARTIFACT: GgufArtifact = GgufArtifact {
+        const ARTIFACT: ModelArtifact = ModelArtifact {
             filename: Cow::Borrowed("fixture.gguf"),
             stored_as: None,
             revision: "rev",

@@ -2,7 +2,7 @@
 
 use std::borrow::Cow;
 
-use super::definitions::GgufArtifact;
+use super::definitions::ModelArtifact;
 
 pub(super) const PARAKEET_V3_LANGUAGES: &[&str] = &[
     "bg", "hr", "cs", "da", "nl", "en", "et", "fi", "fr", "de", "el", "hu", "it", "lv", "lt", "mt",
@@ -16,7 +16,7 @@ pub(super) const COHERE_LANGUAGES: &[&str] = &[
     "en", "fr", "de", "es", "it", "pt", "nl", "pl", "el", "ar", "ja", "zh", "vi", "ko",
 ];
 
-pub(super) const PARAKEET_V2_ARTIFACT: GgufArtifact = GgufArtifact {
+pub(super) const PARAKEET_V2_ARTIFACT: ModelArtifact = ModelArtifact {
     filename: Cow::Borrowed("parakeet-tdt-0.6b-v2-Q8_0.gguf"),
     stored_as: None,
     revision: "07cee0616125a08ef619729bb47f40ef747e4bc4",
@@ -26,7 +26,7 @@ pub(super) const PARAKEET_V2_ARTIFACT: GgufArtifact = GgufArtifact {
     architecture: "parakeet",
     variant: Cow::Borrowed("tdt-0.6b-v2"),
 };
-pub(super) const PARAKEET_UNIFIED_ENGLISH_ARTIFACT: GgufArtifact = GgufArtifact {
+pub(super) const PARAKEET_UNIFIED_ENGLISH_ARTIFACT: ModelArtifact = ModelArtifact {
     filename: Cow::Borrowed("parakeet-unified-en-0.6b-Q8_0.gguf"),
     stored_as: None,
     revision: "7e948f21b7bdbac698d3318db9d350f1096f3b6c",
@@ -36,7 +36,7 @@ pub(super) const PARAKEET_UNIFIED_ENGLISH_ARTIFACT: GgufArtifact = GgufArtifact 
     architecture: "parakeet",
     variant: Cow::Borrowed("unified-en-0.6b"),
 };
-pub(super) const PARAKEET_V3_ARTIFACT: GgufArtifact = GgufArtifact {
+pub(super) const PARAKEET_V3_ARTIFACT: ModelArtifact = ModelArtifact {
     filename: Cow::Borrowed("parakeet-tdt-0.6b-v3-Q8_0.gguf"),
     stored_as: None,
     revision: "85ac09ea12fc4b1112fa76810059364bc6adc9de",
@@ -52,7 +52,7 @@ pub(super) const PARAKEET_V3_ARTIFACT: GgufArtifact = GgufArtifact {
 // converted oruk/orukeet at b59c13a to GGUF for transcribe.cpp and quantized
 // it to Q8_0; the file needs no Gabor-specific runtime because the export
 // materializes the fitted taps as ordinary convolution weights.
-pub(super) const ORUKEET_ARTIFACT: GgufArtifact = GgufArtifact {
+pub(super) const ORUKEET_ARTIFACT: ModelArtifact = ModelArtifact {
     filename: Cow::Borrowed("orukeet-Q8_0.gguf"),
     stored_as: None,
     revision: "c5511a3850fce1cbbfa5d94ef815966e1d99275f",
@@ -69,7 +69,7 @@ pub(super) const ORUKEET_ARTIFACT: GgufArtifact = GgufArtifact {
 // TalkMate converted FluidVoice-Labs/fluid-speech-pro to GGUF for
 // transcribe.cpp and quantized it to Q8_0; a transcribe.cpp built without
 // pre-block support loads the file without that block and transcribes worse.
-pub(super) const FLUID_SPEECH_PRO_ARTIFACT: GgufArtifact = GgufArtifact {
+pub(super) const FLUID_SPEECH_PRO_ARTIFACT: ModelArtifact = ModelArtifact {
     filename: Cow::Borrowed("fluid-speech-pro-Q8_0.gguf"),
     stored_as: None,
     revision: "d59dc79f7e04715c5b0ba07f01106f71ebea97dc",
@@ -79,7 +79,7 @@ pub(super) const FLUID_SPEECH_PRO_ARTIFACT: GgufArtifact = GgufArtifact {
     architecture: "parakeet",
     variant: Cow::Borrowed("tdt-0.6b-fluid-speech-pro"),
 };
-pub(super) const WHISPER_ARTIFACT: GgufArtifact = GgufArtifact {
+pub(super) const WHISPER_ARTIFACT: ModelArtifact = ModelArtifact {
     filename: Cow::Borrowed("whisper-large-v3-turbo-Q8_0.gguf"),
     stored_as: None,
     revision: "d222c9f621c1128299248f2ded4d8a1820519780",
@@ -89,7 +89,7 @@ pub(super) const WHISPER_ARTIFACT: GgufArtifact = GgufArtifact {
     architecture: "whisper",
     variant: Cow::Borrowed("whisper-large-v3-turbo"),
 };
-pub(super) const QWEN_ARTIFACT: GgufArtifact = GgufArtifact {
+pub(super) const QWEN_ARTIFACT: ModelArtifact = ModelArtifact {
     filename: Cow::Borrowed("Qwen3-ASR-0.6B-Q8_0.gguf"),
     stored_as: None,
     revision: "e4e16599b900eb0cb36e524514756bb92eb092b7",
@@ -99,7 +99,7 @@ pub(super) const QWEN_ARTIFACT: GgufArtifact = GgufArtifact {
     architecture: "qwen3_asr",
     variant: Cow::Borrowed("qwen3-asr-0.6b"),
 };
-pub(super) const QWEN_1_7B_ARTIFACT: GgufArtifact = GgufArtifact {
+pub(super) const QWEN_1_7B_ARTIFACT: ModelArtifact = ModelArtifact {
     filename: Cow::Borrowed("Qwen3-ASR-1.7B-Q8_0.gguf"),
     stored_as: None,
     revision: "0e0a596e3959c3f3f2ab7d443a5b6f0f4a4bba6f",
@@ -114,7 +114,7 @@ pub(super) const QWEN_1_7B_ARTIFACT: GgufArtifact = GgufArtifact {
 // at 50f6b901. Converted with transcribe.cpp 7045d1c's Qwen3-ASR converter,
 // with the fine-tune's attribution in `general.*`, and quantized to Q8_0;
 // rebuilding it that way reproduces this file byte for byte.
-pub(super) const QWENCLEO_ARTIFACT: GgufArtifact = GgufArtifact {
+pub(super) const QWENCLEO_ARTIFACT: ModelArtifact = ModelArtifact {
     filename: Cow::Borrowed("QwenCleo-ASR-1.7B-Q8_0.gguf"),
     stored_as: None,
     revision: "08c66976a0496e1e3f1a88965eea123631e634fa",
@@ -130,7 +130,7 @@ pub(super) const QWENCLEO_ARTIFACT: GgufArtifact = GgufArtifact {
 // (`ivrit.ai Whisper Large v3 Turbo`; author and repository come from the
 // source), and quantized to Q8_0; rebuilding it that way reproduces this
 // file byte for byte.
-pub(super) const IVRIT_WHISPER_ARTIFACT: GgufArtifact = GgufArtifact {
+pub(super) const IVRIT_WHISPER_ARTIFACT: ModelArtifact = ModelArtifact {
     filename: Cow::Borrowed("ivrit-whisper-large-v3-turbo-Q8_0.gguf"),
     stored_as: None,
     revision: "a12befaff80add995ac6a8fe10cbb7f38438c7b5",
@@ -140,7 +140,7 @@ pub(super) const IVRIT_WHISPER_ARTIFACT: GgufArtifact = GgufArtifact {
     architecture: "whisper",
     variant: Cow::Borrowed("ivrit-whisper-large-v3-turbo"),
 };
-pub(super) const COHERE_ARTIFACT: GgufArtifact = GgufArtifact {
+pub(super) const COHERE_ARTIFACT: ModelArtifact = ModelArtifact {
     filename: Cow::Borrowed("cohere-transcribe-03-2026-Q8_0.gguf"),
     stored_as: None,
     revision: "dfa4adebb64f3076b7b6b90b721275cc069cb421",
@@ -153,7 +153,7 @@ pub(super) const COHERE_ARTIFACT: GgufArtifact = GgufArtifact {
 // Cohere Transcribe 2.0 (2.15B, Apache-2.0) and 2.0 Nano (0.45B, Apache-2.0),
 // converted to GGUF and quantized to Q8_0 by handy-computer:
 // 2.0 holds 1,112 F32 + 667 Q8_0 tensors; Nano holds 580 F32 + 335 Q8_0 tensors.
-pub(super) const COHERE_2_ARTIFACT: GgufArtifact = GgufArtifact {
+pub(super) const COHERE_2_ARTIFACT: ModelArtifact = ModelArtifact {
     filename: Cow::Borrowed("cohere-transcribe-2.0-Q8_0.gguf"),
     stored_as: None,
     revision: "c5ee570b152bafdede71a08da15a10526d889209",
@@ -163,7 +163,7 @@ pub(super) const COHERE_2_ARTIFACT: GgufArtifact = GgufArtifact {
     architecture: "cohere_v2",
     variant: Cow::Borrowed("cohere-transcribe-2.0"),
 };
-pub(super) const COHERE_2_NANO_ARTIFACT: GgufArtifact = GgufArtifact {
+pub(super) const COHERE_2_NANO_ARTIFACT: ModelArtifact = ModelArtifact {
     filename: Cow::Borrowed("cohere-transcribe-2.0-nano-Q8_0.gguf"),
     stored_as: None,
     revision: "e964315c3683c5c767418452ccce0819f455ac11",
@@ -176,7 +176,7 @@ pub(super) const COHERE_2_NANO_ARTIFACT: GgufArtifact = GgufArtifact {
 // Conway Research's Parakeet TDT v3 fine-tunes (CC-BY-4.0), converted to
 // Q8_0 with transcribe.cpp's Parakeet converter; each repository holds the
 // recipe.
-pub(super) const UNDERDOG_BARK_3_PRO_ARTIFACT: GgufArtifact = GgufArtifact {
+pub(super) const UNDERDOG_BARK_3_PRO_ARTIFACT: ModelArtifact = ModelArtifact {
     filename: Cow::Borrowed("underdog-bark-3.0-pro-Q8_0.gguf"),
     stored_as: None,
     revision: "5c10586263806666c0a8b4905a3346a7c679803e",
@@ -186,7 +186,7 @@ pub(super) const UNDERDOG_BARK_3_PRO_ARTIFACT: GgufArtifact = GgufArtifact {
     architecture: "parakeet",
     variant: Cow::Borrowed("tdt-0.6b-bark-3.0-pro"),
 };
-pub(super) const UNDERDOG_BARK_3_CLEAN_ARTIFACT: GgufArtifact = GgufArtifact {
+pub(super) const UNDERDOG_BARK_3_CLEAN_ARTIFACT: ModelArtifact = ModelArtifact {
     filename: Cow::Borrowed("underdog-bark-3.0-clean-Q8_0.gguf"),
     stored_as: None,
     revision: "868701fd53d62c59d759ed1d79e095118f3fa7b9",
@@ -199,7 +199,7 @@ pub(super) const UNDERDOG_BARK_3_CLEAN_ARTIFACT: GgufArtifact = GgufArtifact {
 // Moondream's Parakeet Ultra, a post-trained Parakeet TDT 0.6B v3
 // (CC-BY-4.0), converted to GGUF and quantized to Q8_0 by handy-computer
 // (430 F32, 225 Q8_0, and 48 F16 tensors). Behind Labs › Parakeet Ultra.
-pub(super) const PARAKEET_ULTRA_ARTIFACT: GgufArtifact = GgufArtifact {
+pub(super) const PARAKEET_ULTRA_ARTIFACT: ModelArtifact = ModelArtifact {
     filename: Cow::Borrowed("parakeet-ultra-Q8_0.gguf"),
     stored_as: None,
     revision: "a1539be1b849ea7463b88343e5277b373d0c4ea9",
@@ -217,7 +217,7 @@ pub(super) const PARAKEET_ULTRA_ARTIFACT: GgufArtifact = GgufArtifact {
 // metadata differs only by two capability flags the newer converter writes
 // as false (translate, diarization). The pinned file is handy-computer's,
 // which ships the licence and notice beside it.
-pub(super) const NEMOTRON_3_5_ASR_ARTIFACT: GgufArtifact = GgufArtifact {
+pub(super) const NEMOTRON_3_5_ASR_ARTIFACT: ModelArtifact = ModelArtifact {
     filename: Cow::Borrowed("nemotron-3.5-asr-streaming-0.6b-Q8_0.gguf"),
     stored_as: None,
     revision: "53ce288f69326b415aeef030cfcb02a08a8096dd",
@@ -235,7 +235,7 @@ pub(super) const NEMOTRON_3_5_ASR_ARTIFACT: GgufArtifact = GgufArtifact {
 // capability flags the newer converter writes as false. The pinned file is
 // handy-computer's (from ai-sage/GigaAM-v3 at ec1dc1f), which ships the
 // licence and notice beside it.
-pub(super) const GIGAAM_V3_E2E_RNNT_ARTIFACT: GgufArtifact = GgufArtifact {
+pub(super) const GIGAAM_V3_E2E_RNNT_ARTIFACT: ModelArtifact = ModelArtifact {
     filename: Cow::Borrowed("gigaam-v3-e2e-rnnt-Q8_0.gguf"),
     stored_as: None,
     revision: "3efd5b39882ceadca5570a8fb9fa1a2c801d6d6d",
@@ -251,7 +251,7 @@ pub(super) const GIGAAM_V3_E2E_RNNT_ARTIFACT: GgufArtifact = GgufArtifact {
 // Hex also converted the same revision's weights with transcribe.cpp
 // 7045d1c's Whisper converter at Q8_0 (832 MB): it scored 6.75% on FLEURS
 // Norwegian against this file's 6.68%, so the authors' smaller file stays.
-pub(super) const NB_WHISPER_MEDIUM_ARTIFACT: GgufArtifact = GgufArtifact {
+pub(super) const NB_WHISPER_MEDIUM_ARTIFACT: ModelArtifact = ModelArtifact {
     filename: Cow::Borrowed("ggml-model-q5_0.bin"),
     stored_as: None,
     revision: "0ed074d5985bd56ca4140159a9dbffbc3fb5117e",
@@ -271,7 +271,7 @@ pub(super) const NB_WHISPER_MEDIUM_ARTIFACT: GgufArtifact = GgufArtifact {
 // default-checkpoint figures apply. Its file is also called
 // `ggml-model-q5_0.bin`, the same as NbAiLab's Norwegian file at exactly the
 // same size, so Hex stores its copy under `stored_as` instead.
-pub(super) const KB_WHISPER_MEDIUM_ARTIFACT: GgufArtifact = GgufArtifact {
+pub(super) const KB_WHISPER_MEDIUM_ARTIFACT: ModelArtifact = ModelArtifact {
     filename: Cow::Borrowed("ggml-model-q5_0.bin"),
     stored_as: Some("kb-whisper-medium-q5_0.bin"),
     revision: "0abe10b9d7f75d0902656e5c06c5c4d549604dc5",
@@ -290,7 +290,7 @@ pub(super) const KB_WHISPER_MEDIUM_ARTIFACT: GgufArtifact = GgufArtifact {
 // seven languages, and quantized it to Q8_0: the result matches this file
 // byte for byte. The pinned file is 17slever17's, which ships the licence
 // and notice beside it.
-pub(super) const GRANITE_SPEECH_5_ARTIFACT: GgufArtifact = GgufArtifact {
+pub(super) const GRANITE_SPEECH_5_ARTIFACT: ModelArtifact = ModelArtifact {
     filename: Cow::Borrowed("granite-speech-5.0-470m-turboctc-multilingual-Q8_0.gguf"),
     stored_as: None,
     revision: "62f64d9d5ad35989b06caf199cafe7155944a22b",

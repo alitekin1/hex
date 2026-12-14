@@ -281,7 +281,7 @@ fn submit(
         // intervenes. Recheck capture/selection at execution time as well.
         if cancel.is_cancelled()
             || dictation_transcribing()
-            || model.gguf_selection() != Some(&selection)
+            || model.file_selection() != Some(&selection)
             || crate::desktop::process_exit::quitting()
         {
             return Err(eyre!("capture words yielded or the model changed"));

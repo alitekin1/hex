@@ -348,6 +348,10 @@ pub fn hold_through_keys() -> bool {
 
 /// Parakeet Ultra joins the catalog (read wherever a model is listed,
 /// chosen, or run).
+pub fn tinyasr() -> bool {
+    feature_on(Feature::TinyAsr)
+}
+
 pub fn parakeet_ultra() -> bool {
     feature_on(Feature::ParakeetUltra)
 }

@@ -98,7 +98,8 @@ pub enum VocabularyUse {
 #[derive(Clone)]
 pub enum ModelRuntime {
     /// A GGUF file: the catalog's pinned artifact, or an import's own.
-    Gguf(Cow<'static, GgufArtifact>),
+    Gguf(Cow<'static, ModelArtifact>),
+    TinyAsr(Cow<'static, ModelArtifact>),
     AppleSpeech,
 }
 
@@ -113,13 +114,20 @@ impl From<transcribe_cpp::AllowedLanguages> for AutoLanguages {
 }
 
 impl ModelRuntime {
+    pub fn artifact(&self) -> Option<&ModelArtifact> {
+        match self {
+            Self::Gguf(artifact) | Self::TinyAsr(artifact) => Some(artifact),
+            Self::AppleSpeech => None,
+        }
+    }
+
     pub fn is_gguf(&self) -> bool {
         matches!(self, Self::Gguf(_))
     }
 }
 
 #[derive(Clone)]
-pub struct GgufArtifact {
+pub struct ModelArtifact {
     /// The file name in its repository, which every download URL uses.
     pub filename: Cow<'static, str>,
     /// The name Hex stores it under in its one flat models folder, when that
@@ -139,8 +147,14 @@ pub struct GgufArtifact {
     pub variant: Cow<'static, str>,
 }
 
-impl GgufArtifact {
+impl ModelArtifact {
     pub(super) fn download_url(&self) -> String {
+        if self.repository == super::tinyasr_catalog::REPOSITORY {
+            return format!(
+                "https://raw.githubusercontent.com/{}/{}/models/{}",
+                self.repository, self.revision, self.filename
+            );
+        }
         self.download_url_from(super::hf_endpoint::endpoint())
     }
 
@@ -161,15 +175,32 @@ impl GgufArtifact {
 impl ModelDefinition {
     /// A catalog GGUF model, or an import that is on, present, and unchanged.
     pub fn available(&self) -> bool {
-        self.available_where(crate::labs::k_quant_models(), crate::labs::parakeet_ultra())
+        self.available_where(
+            crate::labs::k_quant_models(),
+            crate::labs::parakeet_ultra(),
+            crate::labs::tinyasr(),
+        )
     }
 
     /// [`available`] against `k_quants` and `parakeet_ultra` rather than this
     /// process's Labs switches (Smaller model files, Parakeet Ultra), so a
     /// test or `hex settings apply` can decide them from settings.
-    pub(crate) fn available_where(&self, k_quants: bool, parakeet_ultra: bool) -> bool {
+    pub(crate) fn available_where(
+        &self,
+        k_quants: bool,
+        parakeet_ultra: bool,
+        tinyasr: bool,
+    ) -> bool {
         match (&self.runtime, self.id) {
             (ModelRuntime::AppleSpeech, _) => false,
+            (ModelRuntime::TinyAsr(_), id) => {
+                cfg!(feature = "tinyasr")
+                    && tinyasr
+                    && match id {
+                        TranscriptionModelId::Custom(id) => super::custom_models::usable(id),
+                        _ => true,
+                    }
+            }
             (ModelRuntime::Gguf(_), TranscriptionModelId::Custom(id)) => {
                 super::custom_models::usable(id)
                     && (!super::custom_models::uses_k_quants(id) || k_quants)
@@ -180,7 +211,9 @@ impl ModelDefinition {
     }
 
     pub fn supports_language(&self, language: &str) -> bool {
-        if language == AUTO_LANGUAGE {
+        if language == "fa-en" {
+            self.languages.contains(&language)
+        } else if language == AUTO_LANGUAGE {
             self.supports_language_detection
         } else {
             self.languages.contains(&"*") || self.languages.contains(&language)
@@ -276,7 +309,7 @@ impl ModelDefinition {
             return AutoLanguages::None;
         }
         match self.architecture() {
-            Some("whisper" | "qwen3_asr" | "cohere_v2") => AutoLanguages::Pick,
+            Some("whisper" | "qwen3_asr" | "cohere_v2" | "tinyasr") => AutoLanguages::Pick,
             Some("parakeet" | "granite_speech5_ctc") => AutoLanguages::Script,
             _ => AutoLanguages::None,
         }
@@ -298,10 +331,14 @@ impl ModelDefinition {
     pub fn size_label(&self) -> String {
         match &self.runtime {
             ModelRuntime::AppleSpeech => "Managed".into(),
-            ModelRuntime::Gguf(artifact) if artifact.bytes >= 1_000_000_000 => {
+            ModelRuntime::Gguf(artifact) | ModelRuntime::TinyAsr(artifact)
+                if artifact.bytes >= 1_000_000_000 =>
+            {
                 format!("{:.1} GB", artifact.bytes as f64 / 1_000_000_000.0)
             }
-            ModelRuntime::Gguf(artifact) => format!("{} MB", artifact.bytes / 1_000_000),
+            ModelRuntime::Gguf(artifact) | ModelRuntime::TinyAsr(artifact) => {
+                format!("{} MB", artifact.bytes / 1_000_000)
+            }
         }
     }
 
@@ -313,7 +350,7 @@ impl ModelDefinition {
             ModelRuntime::Gguf(artifact) => {
                 super::readiness::vocabulary_use_for_architecture(artifact.architecture)
             }
-            ModelRuntime::AppleSpeech => VocabularyUse::None,
+            ModelRuntime::AppleSpeech | ModelRuntime::TinyAsr(_) => VocabularyUse::None,
         }
     }
 
@@ -353,7 +390,9 @@ impl ModelDefinition {
     /// names no architecture Hex knows.
     pub fn architecture(&self) -> Option<&'static str> {
         match &self.runtime {
-            ModelRuntime::Gguf(artifact) if artifact.architecture != "unknown" => {
+            ModelRuntime::Gguf(artifact) | ModelRuntime::TinyAsr(artifact)
+                if artifact.architecture != "unknown" =>
+            {
                 Some(artifact.architecture)
             }
             _ => None,
@@ -373,7 +412,7 @@ impl ModelDefinition {
 
     pub fn download_bytes(&self) -> Option<u64> {
         match &self.runtime {
-            ModelRuntime::Gguf(artifact) => Some(artifact.bytes),
+            ModelRuntime::Gguf(artifact) | ModelRuntime::TinyAsr(artifact) => Some(artifact.bytes),
             ModelRuntime::AppleSpeech => None,
         }
     }
@@ -391,7 +430,7 @@ const fn languages(value: &'static [&'static str]) -> Cow<'static, [&'static str
     Cow::Borrowed(value)
 }
 
-const fn gguf(artifact: &'static GgufArtifact) -> ModelRuntime {
+const fn gguf(artifact: &'static ModelArtifact) -> ModelRuntime {
     ModelRuntime::Gguf(Cow::Borrowed(artifact))
 }
 

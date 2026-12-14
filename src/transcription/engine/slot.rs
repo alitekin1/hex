@@ -64,8 +64,8 @@ impl ModelSlot {
         let Self::Loaded(model) = self else {
             return None;
         };
-        let selection = model.gguf_selection()?.clone();
-        let streams = model.stream_options().is_some();
+        let selection = model.file_selection()?.clone();
+        let streams = model.can_stream();
         let model_streams = streams_somewhere(model, &selection);
         *self = Self::Parked {
             selection: selection.clone(),
@@ -99,14 +99,14 @@ impl ModelSlot {
                 let backend = Some(model.backend().clone());
                 #[cfg(target_os = "macos")]
                 let backend = None;
-                let selection = model.gguf_selection().cloned();
+                let selection = model.file_selection().cloned();
                 let model_streams = selection
                     .as_ref()
                     .is_some_and(|selection| streams_somewhere(model, selection));
                 HeldState::Loaded {
                     selection,
                     backend,
-                    streams: model.stream_options().is_some(),
+                    streams: model.can_stream(),
                     model_streams,
                 }
             }

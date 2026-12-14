@@ -344,7 +344,7 @@ pub enum ModelCommand {
         #[arg(long)]
         language: Option<String>,
     },
-    /// Copy a GGUF speech model into Hex after checking its header,
+    /// Copy a GGUF or TinyASR speech model into Hex after checking it,
     /// and print its id. The original is left as it is.
     Import {
         path: std::path::PathBuf,

@@ -8,6 +8,23 @@ weights, renaming and re-laying-out tensors, and stores them at reduced numeric
 precision (Q8_0, Q5_0, or F32 where noted); no model was retrained or fine-tuned
 by Hex. Hex downloads every model on demand and does not ship the weights.
 
+## TinyASR (optional build)
+
+The `tinyasr` Cargo feature statically links TinyASR, by Dmitry Karaush and
+contributors. The source and public model packs are GPL-3.0-or-later.
+The pinned source and weights are at
+https://github.com/dkaraush/tinyasr/tree/525b2b7746dc7d08d89227741956cae111c31232.
+The upstream license is reproduced in `vendor/tinyasr/LICENSE`. The catalog
+downloads native TZF weights, the Silero VAD ONNX asset (Silero, MIT), and
+TinyPar (`tinypar.tpar.gz`, GPL-3.0-or-later) on demand. No weights are
+bundled. TinyASR credits YODAS v3 (ESPnet, CC BY 3.0) for its training corpus.
+See the pinned upstream README for provenance and attribution.
+
+Distribution of a TinyASR-enabled binary needs GPL-compatible terms for the
+combined work, the notices, and corresponding source under GPLv3 section 6.
+Hex source files retain their MIT notices. This optional build is for local
+use. See [the TinyASR build and test notes](docs/tinyasr.md).
+
 ## Parakeet Ultra
 
 Parakeet Ultra by Moondream, based on NVIDIA Parakeet TDT 0.6B v3. GGUF

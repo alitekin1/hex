@@ -440,6 +440,11 @@ pub fn apply(
                  shortcut first",
             ));
         }
+        "labs.tinyasr" if !candidate.labs.tinyasr => {
+            if let Some(why) = crate::labs::Feature::TinyAsr.off_refusal(&candidate) {
+                return Err(invalid(name, why));
+            }
+        }
         "labs.parakeet_ultra" if !candidate.labs.parakeet_ultra => {
             if let Some(why) = crate::labs::Feature::ParakeetUltra.off_refusal(settings) {
                 return Err(invalid(name, why));

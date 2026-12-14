@@ -27,7 +27,7 @@ use sha2::{Digest, Sha256};
 
 use super::gguf_header::{self, GgufHeader, TensorTypes};
 use super::models::{
-    GgufArtifact, ModelDefinition, ModelRef, ModelRuntime, TranscriptionModelId,
+    ModelArtifact, ModelDefinition, ModelRef, ModelRuntime, TranscriptionModelId,
     TranscriptionSelection, is_known_language, known_language, models_dir,
 };
 
@@ -36,7 +36,8 @@ const DIGITS: usize = 16;
 const MAX_NAME_CHARS: usize = 64;
 
 /// The model families Hex's runtime handles, with the names people know.
-const ARCHITECTURES: [(&str, &str); 8] = [
+const ARCHITECTURES: [(&str, &str); 9] = [
+    ("tinyasr", "TinyASR"),
     ("parakeet", "Parakeet"),
     ("whisper", "Whisper"),
     ("qwen3_asr", "Qwen3-ASR"),
@@ -283,10 +284,14 @@ impl Registry {
                     Some(entry) => Arc::clone(&entry.definition),
                     None => Arc::new(build(id, &manifest)),
                 };
-                let receipt = fs::read(receipt_path(&model_file(&directory, id)))
-                    .ok()
-                    .and_then(|data| serde_json::from_slice::<Receipt>(&data).ok())
-                    .filter(|receipt| receipt.sha256 == manifest.sha256);
+                let receipt = fs::read(receipt_path(&model_file(
+                    &directory,
+                    id,
+                    &manifest.architecture,
+                )))
+                .ok()
+                .and_then(|data| serde_json::from_slice::<Receipt>(&data).ok())
+                .filter(|receipt| receipt.sha256 == manifest.sha256);
                 entries.push(Entry {
                     id,
                     manifest,
@@ -311,8 +316,13 @@ impl Registry {
     }
 }
 
-fn model_file(directory: &Path, id: CustomModelId) -> PathBuf {
-    directory.join(format!("{}.gguf", id.digits()))
+fn model_file(directory: &Path, id: CustomModelId, architecture: &str) -> PathBuf {
+    let extension = if architecture == "tinyasr" {
+        "tzf"
+    } else {
+        "gguf"
+    };
+    directory.join(id.digits()).with_extension(extension)
 }
 
 /// Where an import's file is: Hex's copy, or the found file it uses in place.
@@ -320,7 +330,7 @@ fn located(directory: &Path, id: CustomModelId, manifest: &Manifest) -> PathBuf 
     manifest
         .path
         .clone()
-        .unwrap_or_else(|| model_file(directory, id))
+        .unwrap_or_else(|| model_file(directory, id, &manifest.architecture))
 }
 
 fn manifest_file(directory: &Path, id: CustomModelId) -> PathBuf {
@@ -328,7 +338,11 @@ fn manifest_file(directory: &Path, id: CustomModelId) -> PathBuf {
 }
 
 fn receipt_path(model: &Path) -> PathBuf {
-    model.with_extension("gguf.verified.json")
+    let ext = model
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .unwrap_or("gguf");
+    model.with_extension(format!("{ext}.verified.json"))
 }
 
 /// An owned definition for `manifest`, as the catalog's are. The registry
@@ -352,11 +366,15 @@ fn build(id: CustomModelId, manifest: &Manifest) -> ModelDefinition {
         .iter()
         .find(|(name, _)| *name == manifest.architecture)
         .map_or("unknown", |(name, _)| *name);
-    let artifact = GgufArtifact {
+    let artifact = ModelArtifact {
         // `models_dir().join` keeps an absolute path, so a found file loads
         // where it is.
         filename: Cow::Owned(manifest.path.as_ref().map_or_else(
-            || format!("custom/{}.gguf", id.digits()),
+            || {
+                model_file(Path::new("custom"), id, architecture)
+                    .to_string_lossy()
+                    .into_owned()
+            },
             |path| path.to_string_lossy().into_owned(),
         )),
         stored_as: None,
@@ -372,8 +390,12 @@ fn build(id: CustomModelId, manifest: &Manifest) -> ModelDefinition {
         name: Cow::Owned(manifest.name.clone()),
         realtime: "Unknown",
         word_error_rate: None,
-        streams: false,
-        runtime: ModelRuntime::Gguf(Cow::Owned(artifact)),
+        streams: architecture == "tinyasr",
+        runtime: if architecture == "tinyasr" {
+            ModelRuntime::TinyAsr(Cow::Owned(artifact))
+        } else {
+            ModelRuntime::Gguf(Cow::Owned(artifact))
+        },
         languages,
         accepts_language_hint: takes_language_hint(architecture, manifest.language_prompt),
         // The header's lang_detect decides Auto (Granite always offers it). A
@@ -464,10 +486,16 @@ pub fn imported() -> Vec<Imported> {
     registry()
         .entries
         .iter()
+        .filter(|entry| {
+            !matches!(entry.definition.runtime, ModelRuntime::TinyAsr(_))
+                || super::tinyasr_catalog::enabled()
+        })
         .map(|entry| Imported {
             definition: ModelRef::Custom(Arc::clone(&entry.definition)),
             architecture: match &entry.definition.runtime {
-                ModelRuntime::Gguf(artifact) => artifact.architecture,
+                ModelRuntime::Gguf(artifact) | ModelRuntime::TinyAsr(artifact) => {
+                    artifact.architecture
+                }
                 ModelRuntime::AppleSpeech => "",
             },
             sha256: entry.manifest.sha256.clone(),
@@ -477,6 +505,12 @@ pub fn imported() -> Vec<Imported> {
             in_place: entry.manifest.path.is_some(),
         })
         .collect()
+}
+
+fn is_tinyasr(id: CustomModelId) -> bool {
+    registry()
+        .entry(id)
+        .is_some_and(|entry| entry.manifest.architecture == "tinyasr")
 }
 
 /// Whether `id`'s weights include K-quant tensors, which run only while
@@ -513,11 +547,17 @@ fn fallback_reason_where(
 ) -> Option<FallbackReason> {
     match selection.model {
         TranscriptionModelId::Custom(id) => match status(id) {
+            Status::Ready if is_tinyasr(id) && !super::tinyasr_catalog::enabled() => {
+                Some(FallbackReason::LabsOff)
+            }
             Status::Ready if !k_quants && uses_k_quants(id) => Some(FallbackReason::LabsOff),
             Status::Ready => None,
             Status::Missing => Some(FallbackReason::Missing),
             Status::Changed => Some(FallbackReason::Changed),
         },
+        TranscriptionModelId::TinyAsr(_) => {
+            (!super::tinyasr_catalog::enabled()).then_some(FallbackReason::LabsOff)
+        }
         TranscriptionModelId::ParakeetUltra => {
             (!crate::labs::parakeet_ultra()).then_some(FallbackReason::LabsOff)
         }
@@ -626,7 +666,10 @@ fn profile(header: &GgufHeader, file_name: &str, types: TensorTypes) -> Result<P
     let Some(architecture) = header.string("general.architecture") else {
         bail!("it has no general.architecture, so Hex can't tell which model family it is");
     };
-    if !ARCHITECTURES.iter().any(|(name, _)| *name == architecture) {
+    if !ARCHITECTURES
+        .iter()
+        .any(|(name, _)| *name == architecture && *name != "tinyasr")
+    {
         bail!(
             "its architecture is {architecture}, so it was made for another program. Hex runs \
              only GGUF files converted with transcribe.cpp (Parakeet, Whisper, Qwen3-ASR, \
@@ -704,9 +747,7 @@ fn clamp_name(name: &str) -> String {
 /// Checks `path` without copying it: what an import would say, or why it
 /// would refuse. `types` is what the caller can run ([`tensor_types`]).
 pub fn check(path: &Path, types: TensorTypes) -> Result<String> {
-    let header = gguf_header::read(path)
-        .map_err(|error| eyre!("{} can't be imported: {error}", display_name(path)))?;
-    let profile = profile(&header, &file_stem(path), types)
+    let profile = profile_path(path, path, types, &AtomicBool::new(false))
         .map_err(|error| eyre!("{} can't be imported: {error}", display_name(path)))?;
     Ok(format!(
         "{} ({}, {}, {} languages)",
@@ -715,6 +756,63 @@ pub fn check(path: &Path, types: TensorTypes) -> Result<String> {
         profile.variant,
         profile.languages.len()
     ))
+}
+
+fn is_tzf_path(path: &Path) -> bool {
+    let name = display_name(path).to_ascii_lowercase();
+    name.ends_with(".tzf") || name.ends_with(".tzf.gz")
+}
+
+fn profile_path(
+    source: &Path,
+    checked: &Path,
+    types: TensorTypes,
+    _canceled: &AtomicBool,
+) -> Result<Profile> {
+    if !is_tzf_path(source) {
+        return profile(&gguf_header::read(checked)?, &file_stem(source), types);
+    }
+    if !super::tinyasr_catalog::enabled() {
+        bail!("TinyASR imports require Labs › TinyASR");
+    }
+    #[cfg(not(feature = "tinyasr"))]
+    bail!("this build does not include TinyASR");
+    #[cfg(feature = "tinyasr")]
+    {
+        super::tinyasr_backend::check_model_container(checked, _canceled)?;
+        super::tinyasr_catalog::install_assets(
+            _canceled,
+            &std::sync::atomic::AtomicU8::new(
+                super::models::ModelPreparationStage::Downloading as u8,
+            ),
+        )?;
+        let languages = super::tinyasr_backend::model_languages(checked, _canceled)?;
+        let languages: Vec<_> = languages
+            .into_iter()
+            .filter(|language| is_known_language(language))
+            .collect();
+        if languages.is_empty() {
+            bail!("the TZF pack contains no language recognized by Hex");
+        }
+        let name = display_name(source);
+        let name_len = name.len()
+            - if name.to_ascii_lowercase().ends_with(".gz") {
+                7
+            } else {
+                4
+            };
+        Ok(Profile {
+            name: format!("TinyASR · {}", clamp_name(&name[..name_len])),
+            architecture: "tinyasr".into(),
+            variant: "TZF".into(),
+            detects_language: languages.len() > 1,
+            languages,
+            license: None,
+            repository: None,
+            k_quants: false,
+            language_prompt: true,
+        })
+    }
 }
 
 fn display_name(path: &Path) -> String {
@@ -748,7 +846,11 @@ pub(crate) fn import_with_types(
     canceled: &AtomicBool,
     types: TensorTypes,
 ) -> Result<CustomModelId> {
-    check(source, types)?;
+    if !is_tzf_path(source) {
+        check(source, types)?;
+    } else if !super::tinyasr_catalog::enabled() {
+        bail!("TinyASR imports require Labs › TinyASR");
+    }
     let directory = directory()?;
     fs::create_dir_all(&directory)?;
     let partial = directory.join(format!(
@@ -777,11 +879,10 @@ fn copy_and_record(
     let (bytes, sha256) = copy_hashing(source, partial, canceled)
         .wrap_err_with(|| format!("could not copy {}", display_name(source)))?;
     // The copy is what runs, so the copy is what is checked.
-    let header = gguf_header::read(partial)?;
-    let profile = profile(&header, &file_stem(source), types)
+    let profile = profile_path(source, partial, types, canceled)
         .map_err(|error| eyre!("{} can't be imported: {error}", display_name(source)))?;
     let id = CustomModelId::from_sha256(&sha256);
-    let file = model_file(directory, id);
+    let file = model_file(directory, id, &profile.architecture);
     let manifest_path = manifest_file(directory, id);
     let existing = fs::read(&manifest_path)
         .ok()
@@ -925,7 +1026,7 @@ pub fn repair(id: CustomModelId, canceled: &AtomicBool) -> Result<()> {
         );
     }
     super::models::write_json_atomically(
-        &receipt_path(&model_file(&directory, id)),
+        &receipt_path(&model_file(&directory, id, &manifest.architecture)),
         &Receipt::of(&file, manifest.sha256)?,
     )?;
     invalidate();
@@ -977,9 +1078,7 @@ fn record_in_place(
     canceled: &AtomicBool,
     types: TensorTypes,
 ) -> Result<CustomModelId> {
-    let header = gguf_header::read(path)
-        .map_err(|error| eyre!("{} can't be used: {error}", display_name(path)))?;
-    let profile = profile(&header, &file_stem(path), types)
+    let profile = profile_path(path, path, types, canceled)
         .map_err(|error| eyre!("{} can't be used: {error}", display_name(path)))?;
     let sha256 = super::models::sha256_hex(path, Some(canceled))?;
     if blob_sha256.is_some_and(|blob| blob != sha256) {
@@ -995,7 +1094,7 @@ fn record_in_place(
         .ok()
         .and_then(|data| serde_json::from_slice::<Manifest>(&data).ok())
         .filter(|manifest| manifest.sha256 == sha256);
-    let copy = model_file(&directory, id);
+    let copy = model_file(&directory, id, &profile.architecture);
     // Hex's own copy reached through another spelling (a linked folder, a
     // case-insensitive name, a hard link) is already imported: using it "in
     // place" would delete the file it names.
@@ -1008,7 +1107,7 @@ fn record_in_place(
         return Ok(id);
     }
     super::models::write_json_atomically(
-        &receipt_path(&model_file(&directory, id)),
+        &receipt_path(&copy),
         &Receipt::of(path, sha256.clone())?,
     )?;
     write_manifest(
@@ -1089,21 +1188,25 @@ pub fn rename(id: CustomModelId, name: &str) -> Result<()> {
 /// it was imported from is not touched.
 pub fn remove(id: CustomModelId) -> Result<()> {
     let directory = directory()?;
-    let in_place = fs::read(manifest_file(&directory, id))
+    let manifest = fs::read(manifest_file(&directory, id))
         .ok()
-        .and_then(|data| serde_json::from_slice::<Manifest>(&data).ok())
-        .is_some_and(|manifest| manifest.path.is_some());
-    if in_place {
+        .and_then(|data| serde_json::from_slice::<Manifest>(&data).ok());
+    let copy = model_file(
+        &directory,
+        id,
+        manifest.as_ref().map_or("", |m| m.architecture.as_str()),
+    );
+    if manifest.is_some_and(|manifest| manifest.path.is_some()) {
         // A found file is only forgotten: its receipt and record go, the
         // file stays where it is.
-        match fs::remove_file(receipt_path(&model_file(&directory, id))) {
+        match fs::remove_file(receipt_path(&copy)) {
             Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
                 return Err(error.into());
             }
             _ => {}
         }
     } else {
-        super::models::remove_installed_at(&model_file(&directory, id))?;
+        super::models::remove_installed_at(&copy)?;
     }
     match fs::remove_file(manifest_file(&directory, id)) {
         Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error.into()),
@@ -1356,7 +1459,7 @@ mod tests {
         fs::write(&source, parakeet("Shared primeLine")).unwrap();
         // An earlier import by copy keeps its name, and its copy goes.
         let id = import(&source, Some("Mine"), &AtomicBool::new(false)).unwrap();
-        let copy = model_file(&directory().unwrap(), id);
+        let copy = model_file(&directory().unwrap(), id, "parakeet");
         assert!(copy.is_file());
         assert_eq!(add_in_place(&source, &AtomicBool::new(false)).unwrap(), id);
         assert!(!copy.exists(), "nothing is copied");
@@ -1388,7 +1491,7 @@ mod tests {
         fs::write(&source, parakeet("Parakeet primeLine")).unwrap();
         let id = import(&source, Some("Mine"), &AtomicBool::new(false)).unwrap();
         let directory = directory().unwrap();
-        let copy = model_file(&directory, id);
+        let copy = model_file(&directory, id, "parakeet");
         let file_name = copy.file_name().unwrap();
         let linked = models.join("linked");
         std::os::unix::fs::symlink(&directory, &linked).unwrap();
@@ -1430,7 +1533,7 @@ mod tests {
         let original = models.join("primeline.gguf");
         fs::write(&original, &bytes).unwrap();
         let id = import(&original, None, &AtomicBool::new(false)).unwrap();
-        let copy = model_file(&directory().unwrap(), id);
+        let copy = model_file(&directory().unwrap(), id, "parakeet");
         let shared = models.join("shared");
         fs::create_dir_all(&shared).unwrap();
         fs::write(shared.join("primeline.gguf"), &bytes).unwrap();
@@ -1460,7 +1563,7 @@ mod tests {
         fs::write(&source, parakeet("Shared primeLine")).unwrap();
         let id = import(&source, None, &AtomicBool::new(false)).unwrap();
         assert_eq!(status(id), Status::Ready);
-        let copy = model_file(&directory().unwrap(), id);
+        let copy = model_file(&directory().unwrap(), id, "parakeet");
         // Hex's copy swapped for a link to the identical shared file.
         fs::remove_file(&copy).unwrap();
         std::os::unix::fs::symlink(&source, &copy).unwrap();
@@ -1920,8 +2023,8 @@ mod tests {
         // selection gate names LabsOff, as for Parakeet Ultra: the saved
         // choice stays saved and the listener runs the fallback.
         let model = definition(id);
-        assert!(!model.available_where(false, false));
-        assert!(model.available_where(true, false));
+        assert!(!model.available_where(false, false, false));
+        assert!(model.available_where(true, false, false));
         let saved = TranscriptionSelection {
             model: TranscriptionModelId::Custom(id),
             language: "en".into(),
@@ -1948,8 +2051,8 @@ mod tests {
             import_with_types(&plain, None, &AtomicBool::new(false), TensorTypes::STANDARD)
                 .unwrap();
         assert!(!uses_k_quants(plain_id));
-        assert!(definition(plain_id).available_where(false, false));
-        assert!(definition(plain_id).available_where(true, false));
+        assert!(definition(plain_id).available_where(false, false, false));
+        assert!(definition(plain_id).available_where(true, false, false));
         remove(plain_id).unwrap();
         remove(id).unwrap();
         assert!(!is_registered(id));

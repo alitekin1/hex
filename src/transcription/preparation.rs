@@ -209,7 +209,7 @@ fn prepare_selection(
     };
     (|| -> color_eyre::Result<()> {
         let model = crate::transcription::models::validate(selection)?;
-        if model.runtime.is_gguf() {
+        if model.runtime.artifact().is_some() {
             if installed_only {
                 ModelPreparationStage::Verifying.store(stage);
                 crate::transcription::models::verify_installed(&model, canceled)?;

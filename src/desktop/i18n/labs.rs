@@ -5,6 +5,11 @@
 /// Columns: Polish, Chinese (Simplified), Japanese, German, Spanish, Ukrainian.
 #[rustfmt::skip]
 pub(super) const TRANSLATIONS: &[(&str, [&str; 6])] = &[
+    ("TinyASR", ["TinyASR", "TinyASR", "TinyASR", "TinyASR", "TinyASR", "TinyASR"]),
+    ("Use TinyASR language packs for offline dictation", ["Używaj pakietów językowych TinyASR do dyktowania offline", "使用 TinyASR 语言包进行离线听写", "TinyASR の言語パックでオフライン音声入力", "TinyASR-Sprachpakete für Offline-Diktate verwenden", "Usa los paquetes de idiomas de TinyASR para dictar sin conexión", "Використовуйте мовні пакети TinyASR для диктування офлайн"]),
+    ("Offline TinyASR with live text and word timing", ["TinyASR offline z tekstem na żywo i znacznikami czasu słów", "支持实时文本和词级时间戳的离线 TinyASR", "リアルタイム文字起こしと単語タイミングに対応したオフライン TinyASR", "Offline-TinyASR mit Live-Text und Wortzeitmarken", "TinyASR sin conexión con texto en directo y tiempos por palabra", "Офлайн TinyASR із живим текстом і часовими мітками слів"]),
+    ("TinyASR speech models", ["Modele mowy TinyASR", "TinyASR 语音模型", "TinyASR 音声モデル", "TinyASR-Sprachmodelle", "Modelos de voz TinyASR", "Моделі мовлення TinyASR"]),
+    ("Persian + English", ["Perski + angielski", "波斯语 + 英语", "ペルシャ語 + 英語", "Persisch + Englisch", "Persa + inglés", "Перська + англійська"]),
     ("Live text", ["Tekst na żywo", "实时文字", "ライブテキスト", "Live-Text", "Texto en vivo", "Текст наживо"]),
     ("Faster live text", ["Szybszy tekst na żywo", "更快的实时文字", "高速ライブテキスト", "Schnellerer Live-Text", "Texto en vivo más rápido", "Швидший текст наживо"]),
     ("Stop phrase", ["Fraza stop", "停止短语", "停止フレーズ", "Stopp-Phrase", "Frase de parada", "Фраза зупинки"]),
